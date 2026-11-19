@@ -13,6 +13,7 @@ export async function listarClientes(supabase: SupabaseClient): Promise<Cliente[
   const { data, error } = await supabase
     .from("clientes")
     .select("id, nombre, telefono, direccion, saldo_cuenta_corriente")
+    .eq("activo", true)
     .order("nombre", { ascending: true });
 
   if (error) throw error;

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { coincideBusqueda } from "@/lib/busqueda";
+import { BotonEliminarCliente } from "./BotonEliminarCliente";
 import { FormularioEditarCliente } from "./FormularioEditarCliente";
 import { PanelCuentaCorriente } from "./PanelCuentaCorriente";
 import type { Cliente } from "../tipos";
@@ -95,6 +96,7 @@ export function ListaClientes({
                     <div className="flex items-center justify-end gap-3">
                       <PanelCuentaCorriente cliente={cliente} turnoCajaId={turnoCajaId} />
                       <FormularioEditarCliente cliente={cliente} />
+                      <BotonEliminarCliente cliente={cliente} />
                     </div>
                   </td>
                 </tr>
