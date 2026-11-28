@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ItemCarrito } from "@/modulos/ventas/tipos";
-import type { Promocion } from "../tipos";
+import type { ItemCarritoConPromo, Promocion } from "../tipos";
 import { aplicarPromociones } from "./aplicarPromociones";
 
 function itemUnidad(productoId: string, cantidad: number, precioUnitario: number): ItemCarrito {
@@ -114,6 +114,48 @@ describe("aplicarPromociones — combo de productos distintos", () => {
     const items = [itemUnidad("fernet", 1, 18000)];
     const resultado = aplicarPromociones(items, [COMBO_FERNET_COCA]);
     expect(resultado).toBe(items);
+  });
+
+  // Caso real (reportado por Jason, 2026-11-28): "sin hielo" se creó
+  // después que "con hielo", venía primero en la lista y se quedaba con
+  // el Fernet y la Coca, cobrando el hielo aparte ($27.300).
+  describe("dos combos que comparten productos", () => {
+    const sinHielo: Promocion = { ...COMBO_FERNET_COCA, id: "sin-hielo", nombre: "Sin hielo", precioPromocional: 23800 };
+    const conHielo: Promocion = {
+      id: "con-hielo",
+      nombre: "Con hielo",
+      tipo: "combo",
+      precioPromocional: 25500,
+      activa: true,
+      items: [
+        { productoId: "hielo", cantidad: 1 },
+        { productoId: "fernet", cantidad: 1 },
+        { productoId: "coca", cantidad: 1 },
+      ],
+    };
+    const total = (items: ItemCarritoConPromo[]) =>
+      items.reduce((suma, item) => suma + (item.subtotal ?? item.precioUnitario * item.cantidad), 0);
+
+    it.each([
+      ["el más chico primero", [sinHielo, conHielo]],
+      ["el más grande primero", [conHielo, sinHielo]],
+    ])("aplica el que más le ahorra al cliente, sin importar el orden (%s)", (_, promos) => {
+      const items = [itemUnidad("fernet", 1, 20500), itemUnidad("coca", 1, 5000), itemUnidad("hielo", 1, 3500)];
+      const resultado = aplicarPromociones(items, promos);
+
+      expect(total(resultado)).toBe(25500);
+      expect(resultado.every((item) => item.promoAplicada?.nombre === "Con hielo")).toBe(true);
+    });
+
+    it("sin hielo en el carrito sigue aplicando el combo sin hielo", () => {
+      const items = [itemUnidad("fernet", 1, 20500), itemUnidad("coca", 1, 5000)];
+      expect(total(aplicarPromociones(items, [sinHielo, conHielo]))).toBe(23800);
+    });
+
+    it("con 2 Fernet, 2 Coca y 1 hielo arma uno de cada combo", () => {
+      const items = [itemUnidad("fernet", 2, 20500), itemUnidad("coca", 2, 5000), itemUnidad("hielo", 1, 3500)];
+      expect(total(aplicarPromociones(items, [sinHielo, conHielo]))).toBe(25500 + 23800);
+    });
   });
 
   it("combos se resuelven antes que descuentos por cantidad sobre el mismo producto", () => {

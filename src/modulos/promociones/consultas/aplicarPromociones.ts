@@ -30,6 +30,7 @@ function redondearAPeso(monto: number): number {
  *    juntos, más específico) y consumen del mismo pool de unidades que
  *    después miran los descuentos por cantidad — un producto que ya
  *    entró en un combo no se cuenta dos veces.
+ *  - Entre combos que comparten productos, primero el que más ahorra.
  *  - El precio de un combo se reparte entre sus líneas proporcional al
  *    precio normal de cada una (no hay forma de insertar una línea de
  *    "descuento" suelta: ventas_items.producto_id no admite null) — ver
@@ -60,10 +61,22 @@ export function aplicarPromociones(items: ItemCarrito[], promociones: Promocion[
 
   const activas = promociones.filter((promocion) => promocion.activa);
 
-  for (const promocion of activas.filter((p) => p.tipo === "combo")) {
-    if (promocion.items.length < 2) continue;
-    if (!promocion.items.every((pi) => elegibles.has(pi.productoId))) continue;
+  // Cuando dos combos comparten productos, gana el que más le ahorra al
+  // cliente (reportado por Jason, 2026-11-28: "Fernet sin hielo" se
+  // quedaba con el Fernet y la Coca solo por ser más nuevo en la lista,
+  // y el hielo se cobraba aparte aunque existiera "Fernet con hielo").
+  const ahorroPorInstancia = (promocion: Promocion) =>
+    promocion.items.reduce(
+      (suma, pi) => suma + elegibles.get(pi.productoId)!.precioUnitario * pi.cantidad,
+      0,
+    ) - promocion.precioPromocional;
 
+  const combos = activas
+    .filter((p) => p.tipo === "combo" && p.items.length >= 2)
+    .filter((p) => p.items.every((pi) => elegibles.has(pi.productoId)))
+    .sort((a, b) => ahorroPorInstancia(b) - ahorroPorInstancia(a));
+
+  for (const promocion of combos) {
     const veces = Math.min(
       ...promocion.items.map((pi) => Math.floor((restante.get(pi.productoId) ?? 0) / pi.cantidad)),
     );
