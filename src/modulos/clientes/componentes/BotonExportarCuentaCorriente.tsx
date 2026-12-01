@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Boton } from "@/componentes/Boton";
 import { useEsDueño } from "@/lib/supabase/PerfilContext";
-import type { MovimientoCuentaCorrienteDetallado } from "../consultas/clientes";
+import { textoCantidadItem, type MovimientoCuentaCorrienteDetallado } from "../consultas/clientes";
 import type { Cliente } from "../tipos";
 
 const fechaFormateador = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -63,7 +63,7 @@ export function BotonExportarCuentaCorriente({
           tipo: ETIQUETA_TIPO[movimiento.tipo],
           nota: movimiento.nota ?? "",
           productos: movimiento.items
-            .map((item) => `${item.cantidad} × ${item.nombre}${item.eliminado ? " [Eliminado]" : ""}`)
+            .map((item) => `${textoCantidadItem(item)} × ${item.nombre}${item.eliminado ? " [Eliminado]" : ""}`)
             .join(", "),
           monto: movimiento.monto,
         })),

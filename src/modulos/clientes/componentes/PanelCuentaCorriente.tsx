@@ -21,9 +21,15 @@ import {
   listarMovimientosCuentaCorriente,
   type MovimientoCuentaCorrienteDetallado,
 } from "../consultas/clientes";
+import { subtotalItem, textoCantidadItem } from "../consultas/clientes";
 import type { Cliente } from "../tipos";
 
-const platita = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
+const platita = new Intl.NumberFormat("es-AR", {
+  style: "currency",
+  currency: "ARS",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 const fechaFormateador = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit" });
 
 const etiquetaTipo: Record<MovimientoCuentaCorrienteDetallado["tipo"], string> = {
@@ -289,8 +295,8 @@ export function PanelCuentaCorriente({
                       <ul className="mt-1 pl-4 text-xs text-texto-suave">
                         {movimiento.items.map((item, indice) => (
                           <li key={indice}>
-                            {item.cantidad} × {item.nombre}
-                            {item.eliminado && " [Eliminado]"} — {platita.format(item.precioUnitario)}
+                            {textoCantidadItem(item)} × {item.nombre}
+                            {item.eliminado && " [Eliminado]"} — {platita.format(subtotalItem(item))}
                           </li>
                         ))}
                       </ul>

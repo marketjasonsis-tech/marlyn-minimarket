@@ -32,7 +32,21 @@ export type ItemVentaFiada = {
   cantidad: number;
   precioUnitario: number;
   eliminado: boolean;
+  unidad: "unidad" | "kg" | "litro";
 };
+
+// Cantidad legible: los productos por kilo/litro se muestran en gramos/ml
+// ("222 g") y el resto sin decimales de más.
+export function textoCantidadItem(item: Pick<ItemVentaFiada, "cantidad" | "unidad">): string {
+  if (item.unidad === "kg") return `${Math.round(item.cantidad * 1000)} g`;
+  if (item.unidad === "litro") return `${Math.round(item.cantidad * 1000)} ml`;
+  return String(Math.round(item.cantidad * 1000) / 1000);
+}
+
+// Lo que realmente se llevó, en pesos (cantidad × precio por unidad/kg).
+export function subtotalItem(item: Pick<ItemVentaFiada, "cantidad" | "precioUnitario">): number {
+  return item.cantidad * item.precioUnitario;
+}
 
 export type MovimientoCuentaCorrienteDetallado = MovimientoCuentaCorriente & {
   ventaNumero: number | null;
@@ -52,7 +66,7 @@ type FilaMovimiento = {
     ventas_items: {
       cantidad: number | string;
       precio_unitario: number | string;
-      productos: { nombre: string; activo: boolean } | null;
+      productos: { nombre: string; activo: boolean; unidad: "unidad" | "kg" | "litro" } | null;
     }[];
   } | null;
 };
@@ -67,7 +81,7 @@ export async function listarMovimientosCuentaCorriente(
   const { data, error } = await supabase
     .from("movimientos_cuenta_corriente")
     .select(
-      "id, cliente_id, venta_id, tipo, monto, nota, creado_en, ventas(numero, ventas_items(cantidad, precio_unitario, productos(nombre, activo)))",
+      "id, cliente_id, venta_id, tipo, monto, nota, creado_en, ventas(numero, ventas_items(cantidad, precio_unitario, productos(nombre, activo, unidad)))",
     )
     .eq("cliente_id", clienteId)
     .order("creado_en", { ascending: false });
@@ -88,6 +102,7 @@ export async function listarMovimientosCuentaCorriente(
       cantidad: Number(item.cantidad),
       precioUnitario: Number(item.precio_unitario),
       eliminado: item.productos === null || !item.productos.activo,
+      unidad: item.productos?.unidad ?? "unidad",
     })),
   }));
 }
