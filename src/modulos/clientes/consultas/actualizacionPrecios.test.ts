@@ -35,7 +35,7 @@ describe("resumirActualizacion", () => {
       fila({ diferencia: 0 }),
     ]);
 
-    expect(resumen.totalAAplicar).toBe(850.5);
+    expect(resumen.totalAAplicar).toBe(900);
     expect(resumen.productosQueSubieron).toBe(2);
     expect(resumen.productosSinCambio).toBe(1);
   });
@@ -65,6 +65,15 @@ describe("resumirActualizacion", () => {
       fila({ diferencia: 0.1 }),
     ]);
 
-    expect(resumen.totalAAplicar).toBe(0.4);
+    expect(resumen.totalNetoAPrecioDeHoy).toBe(0.4);
+  });
+
+  // Pedido de Jason: los aumentos son de $100/$200, no 6.882,57.
+  it("el total a aplicar se redondea al múltiplo de $100 más cercano", () => {
+    expect(resumirActualizacion([fila({ diferencia: 6882.57 })]).totalAAplicar).toBe(6900);
+    expect(
+      resumirActualizacion([fila({ diferencia: 157.43 }), fila({ diferencia: 3500 })]).totalAAplicar,
+    ).toBe(3700);
+    expect(resumirActualizacion([fila({ diferencia: 40 })]).totalAAplicar).toBe(0);
   });
 });

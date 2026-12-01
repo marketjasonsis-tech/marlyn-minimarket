@@ -95,9 +95,14 @@ export function resumirActualizacion(filas: FilaComparacionPrecio[]): ResumenAct
     productosQueSubieron: filas.filter((fila) => fila.diferencia > 0).length,
     productosQueBajaron: filas.filter((fila) => fila.diferencia < 0).length,
     productosSinCambio: filas.filter((fila) => fila.diferencia === 0).length,
-    totalAAplicar: redondear(
-      filas.reduce((total, fila) => (fila.diferencia > 0 ? total + fila.diferencia : total), 0),
-    ),
+    // Redondeado a $100 igual que registrar_actualizacion_precios_fiado():
+    // el detalle por producto es exacto, el total que se cobra no tiene
+    // centavos (los aumentos reales son de $100, $200...).
+    totalAAplicar:
+      Math.round(
+        filas.reduce((total, fila) => (fila.diferencia > 0 ? total + fila.diferencia : total), 0) /
+          100,
+      ) * 100,
     totalNetoAPrecioDeHoy: redondear(filas.reduce((total, fila) => total + fila.diferencia, 0)),
   };
 }
