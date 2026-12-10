@@ -636,6 +636,11 @@ export function PanelVentas({
       })),
       p_pagos: pagos,
       p_recargo_monto: recargoMonto,
+      // Si el cobro se guardó pero la respuesta no llegó, el carrito
+      // queda y el cajero reintenta: con el mismo carrito (y lo mismo
+      // cargado) registrar_venta() devuelve la venta que ya existe en
+      // vez de registrarla dos veces (fiado duplicado #11791/#11792).
+      p_carrito_id: carritoActivo.id,
     });
     setGuardando(false);
 
