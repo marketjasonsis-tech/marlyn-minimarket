@@ -15,8 +15,8 @@ export default async function PaginaAuditoria() {
   const hasta = hoyISO();
   const desde = hace30Dias();
 
-  const [movimientos, usuarios] = await Promise.all([
-    listarAuditoria(supabase, desde, hasta),
+  const [{ movimientos, hayMas }, usuarios] = await Promise.all([
+    listarAuditoria(supabase, { desde, hasta, usuarioId: null, tipo: null }),
     listarUsuariosParaFiltro(supabase),
   ]);
 
@@ -24,7 +24,7 @@ export default async function PaginaAuditoria() {
     <>
       <BarraSuperior titulo="Auditoría" />
       <main className="flex-1 p-4 md:p-6">
-        <PanelAuditoria movimientosIniciales={movimientos} usuarios={usuarios} />
+        <PanelAuditoria movimientosIniciales={movimientos} hayMasInicial={hayMas} usuarios={usuarios} />
       </main>
     </>
   );

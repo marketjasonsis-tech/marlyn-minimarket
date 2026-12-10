@@ -4,31 +4,38 @@ import { useState } from "react";
 import { Boton } from "@/componentes/Boton";
 import { filaSegura } from "@/lib/excel";
 import { formatearFechaHora } from "@/lib/formato";
+import { crearClienteNavegador } from "@/lib/supabase/cliente";
+import { listarTodaLaAuditoria, type FiltrosAuditoria } from "../consultas/auditoria";
 import { INFO_TIPO_AUDITORIA } from "../tipos";
-import type { MovimientoAuditoria } from "../tipos";
 
-// Exporta exactamente lo que está en pantalla (los filtros de
-// Usuario/Tipo ya aplicados, no todo el rango de fechas) — para el uso
-// real de esto ("revisar los recargos de tal empleado en tal mes"),
-// exportar lo mismo que se está mirando es más útil que todo el rango.
+const numero = new Intl.NumberFormat("es-AR");
+
+// Exporta lo que se está mirando — mismo rango y mismos filtros de
+// Usuario/Tipo, para el uso real de esto ("revisar los recargos de tal
+// empleado en tal mes") — pero completo: baja todas las tandas, no
+// solo las que ya se cargaron en pantalla con "Cargar 1000 más".
 // filaSegura(): motivo/nota/nombre de producto o cliente viajan tal
 // cual el usuario los escribió en "descripcion" — sin esto, un texto
 // que arranca con "=" se interpreta como fórmula al abrir el Excel
 // (regla 5 del prompt-base).
 export function BotonExportarAuditoria({
-  movimientos,
+  filtros,
+  deshabilitado,
   nombrePorId,
 }: {
-  movimientos: MovimientoAuditoria[];
+  filtros: FiltrosAuditoria;
+  deshabilitado: boolean;
   nombrePorId: Map<string, string>;
 }) {
-  const [exportando, setExportando] = useState(false);
+  // null = no está exportando; un número = cuántos movimientos lleva.
+  const [progreso, setProgreso] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function exportar() {
     setError(null);
-    setExportando(true);
+    setProgreso(0);
     try {
+      const movimientos = await listarTodaLaAuditoria(crearClienteNavegador(), filtros, setProgreso);
       const { default: ExcelJS } = await import("exceljs");
       const libro = new ExcelJS.Workbook();
       const hoja = libro.addWorksheet("Auditoría");
@@ -64,14 +71,14 @@ export function BotonExportarAuditoria({
     } catch {
       setError("No se pudo generar el Excel. Probá de nuevo.");
     } finally {
-      setExportando(false);
+      setProgreso(null);
     }
   }
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <Boton type="button" variante="fantasma" onClick={exportar} disabled={exportando || movimientos.length === 0}>
-        {exportando ? "Exportando…" : "Exportar Excel"}
+      <Boton type="button" variante="fantasma" onClick={exportar} disabled={progreso !== null || deshabilitado}>
+        {progreso !== null ? `Exportando… ${numero.format(progreso)}` : "Exportar Excel"}
       </Boton>
       {error && <p className="text-xs text-alerta">{error}</p>}
     </div>

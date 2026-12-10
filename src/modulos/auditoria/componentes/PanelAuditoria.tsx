@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { Boton } from "@/componentes/Boton";
 import { Campo } from "@/componentes/Campo";
 import { Insignia } from "@/componentes/Insignia";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { formatearFechaHora } from "@/lib/formato";
 import { hoyISO } from "@/modulos/reportes/consultas/calculos";
-import { hace30Dias, listarAuditoria } from "../consultas/auditoria";
+import { hace30Dias, listarAuditoria, type FiltrosAuditoria } from "../consultas/auditoria";
 import { INFO_TIPO_AUDITORIA } from "../tipos";
 import type { MovimientoAuditoria, TipoMovimientoAuditoria, UsuarioParaFiltro } from "../tipos";
 import { BotonExportarAuditoria } from "./BotonExportarAuditoria";
@@ -33,42 +34,67 @@ function varianteDe(movimiento: MovimientoAuditoria): "ok" | "alerta" {
 
 export function PanelAuditoria({
   movimientosIniciales,
+  hayMasInicial,
   usuarios,
 }: {
   movimientosIniciales: MovimientoAuditoria[];
+  hayMasInicial: boolean;
   usuarios: UsuarioParaFiltro[];
 }) {
-  const [desde, setDesde] = useState(hace30Dias());
-  const [hasta, setHasta] = useState(hoyISO());
+  const [filtros, setFiltros] = useState<FiltrosAuditoria>(() => ({
+    desde: hace30Dias(),
+    hasta: hoyISO(),
+    usuarioId: null,
+    tipo: null,
+  }));
   const [movimientos, setMovimientos] = useState(movimientosIniciales);
-  const [usuarioFiltro, setUsuarioFiltro] = useState("todos");
-  const [tipoFiltro, setTipoFiltro] = useState("todos");
-  const [cargando, setCargando] = useState(false);
+  const [hayMas, setHayMas] = useState(hayMasInicial);
+  const [cargando, setCargando] = useState<"rango" | "mas" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Cada tanda tarda segundos: si mientras tanto se cambió un filtro (o
+  // se pidió otra cosa), la respuesta vieja se descarta en vez de pisar
+  // la lista nueva.
+  const pedidoActual = useRef(0);
 
   const nombrePorId = useMemo(() => new Map(usuarios.map((usuario) => [usuario.id, usuario.nombre])), [usuarios]);
 
-  async function buscar(nuevoDesde: string, nuevoHasta: string) {
-    if (!nuevoDesde || !nuevoHasta || nuevoDesde > nuevoHasta) return;
-    setDesde(nuevoDesde);
-    setHasta(nuevoHasta);
-    setCargando(true);
+  // Usuario y Tipo van en la consulta (antes se filtraban acá sobre las
+  // 1000 más recientes del rango, y con 30 días eso eran 2-3 días).
+  async function buscar(nuevos: FiltrosAuditoria) {
+    if (!nuevos.desde || !nuevos.hasta || nuevos.desde > nuevos.hasta) return;
+    setFiltros(nuevos);
+    const pedido = ++pedidoActual.current;
+    setCargando("rango");
     setError(null);
     try {
-      const supabase = crearClienteNavegador();
-      setMovimientos(await listarAuditoria(supabase, nuevoDesde, nuevoHasta));
+      const resultado = await listarAuditoria(crearClienteNavegador(), nuevos);
+      if (pedido !== pedidoActual.current) return;
+      setMovimientos(resultado.movimientos);
+      setHayMas(resultado.hayMas);
     } catch {
-      setError("No se pudo cargar ese rango. Probá de nuevo.");
+      if (pedido === pedidoActual.current) setError("No se pudo cargar ese rango. Probá de nuevo.");
     } finally {
-      setCargando(false);
+      if (pedido === pedidoActual.current) setCargando(null);
     }
   }
 
-  const movimientosFiltrados = movimientos.filter((movimiento) => {
-    if (usuarioFiltro !== "todos" && movimiento.usuarioId !== usuarioFiltro) return false;
-    if (tipoFiltro !== "todos" && movimiento.tipo !== tipoFiltro) return false;
-    return true;
-  });
+  async function cargarMas() {
+    const ultimo = movimientos[movimientos.length - 1];
+    if (!ultimo) return;
+    const pedido = ++pedidoActual.current;
+    setCargando("mas");
+    setError(null);
+    try {
+      const resultado = await listarAuditoria(crearClienteNavegador(), filtros, { fecha: ultimo.fecha, id: ultimo.id });
+      if (pedido !== pedidoActual.current) return;
+      setMovimientos((anteriores) => [...anteriores, ...resultado.movimientos]);
+      setHayMas(resultado.hayMas);
+    } catch {
+      if (pedido === pedidoActual.current) setError("No se pudieron cargar más movimientos. Probá de nuevo.");
+    } finally {
+      if (pedido === pedidoActual.current) setCargando(null);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,24 +103,26 @@ export function PanelAuditoria({
           etiqueta="Desde"
           id="auditoriaDesde"
           type="date"
-          value={desde}
-          max={hasta}
-          onChange={(evento) => buscar(evento.target.value, hasta)}
+          value={filtros.desde}
+          max={filtros.hasta}
+          onChange={(evento) => buscar({ ...filtros, desde: evento.target.value })}
         />
         <Campo
           etiqueta="Hasta"
           id="auditoriaHasta"
           type="date"
-          value={hasta}
+          value={filtros.hasta}
           max={hoyISO()}
-          onChange={(evento) => buscar(desde, evento.target.value)}
+          onChange={(evento) => buscar({ ...filtros, hasta: evento.target.value })}
         />
 
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="text-texto-suave">Usuario</span>
           <select
-            value={usuarioFiltro}
-            onChange={(evento) => setUsuarioFiltro(evento.target.value)}
+            value={filtros.usuarioId ?? "todos"}
+            onChange={(evento) =>
+              buscar({ ...filtros, usuarioId: evento.target.value === "todos" ? null : evento.target.value })
+            }
             className="rounded-[var(--radius-base)] border border-linea bg-superficie px-3 py-2 text-texto outline-none focus-visible:border-acento focus-visible:ring-2 focus-visible:ring-acento/40"
           >
             <option value="todos">Todos</option>
@@ -109,8 +137,13 @@ export function PanelAuditoria({
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="text-texto-suave">Tipo</span>
           <select
-            value={tipoFiltro}
-            onChange={(evento) => setTipoFiltro(evento.target.value)}
+            value={filtros.tipo ?? "todos"}
+            onChange={(evento) =>
+              buscar({
+                ...filtros,
+                tipo: evento.target.value === "todos" ? null : (evento.target.value as TipoMovimientoAuditoria),
+              })
+            }
             className="rounded-[var(--radius-base)] border border-linea bg-superficie px-3 py-2 text-texto outline-none focus-visible:border-acento focus-visible:ring-2 focus-visible:ring-acento/40"
           >
             <option value="todos">Todos</option>
@@ -123,7 +156,11 @@ export function PanelAuditoria({
         </label>
 
         <div className="ml-auto">
-          <BotonExportarAuditoria movimientos={movimientosFiltrados} nombrePorId={nombrePorId} />
+          <BotonExportarAuditoria
+            filtros={filtros}
+            deshabilitado={movimientos.length === 0 || cargando === "rango"}
+            nombrePorId={nombrePorId}
+          />
         </div>
       </div>
 
@@ -132,9 +169,9 @@ export function PanelAuditoria({
       )}
 
       <div
-        className={`overflow-x-auto rounded-[var(--radius-base)] border border-linea bg-superficie transition-opacity ${cargando ? "opacity-50" : ""}`}
+        className={`overflow-x-auto rounded-[var(--radius-base)] border border-linea bg-superficie transition-opacity ${cargando === "rango" ? "opacity-50" : ""}`}
       >
-        {movimientosFiltrados.length === 0 ? (
+        {movimientos.length === 0 ? (
           <p className="px-3 py-10 text-center text-sm text-texto-suave">
             No hay movimientos que coincidan con lo elegido.
           </p>
@@ -155,7 +192,7 @@ export function PanelAuditoria({
               </tr>
             </thead>
             <tbody>
-              {movimientosFiltrados.map((movimiento) => (
+              {movimientos.map((movimiento) => (
                 <tr key={`${movimiento.tipo}-${movimiento.id}`} className="border-b border-linea last:border-b-0">
                   <td className="numero px-2.5 py-1.5 text-xs text-texto-suave">
                     {formatearFechaHora(movimiento.fecha)}
@@ -175,10 +212,20 @@ export function PanelAuditoria({
         )}
       </div>
 
-      <p className="text-xs text-texto-suave">
-        Hasta 1000 movimientos por rango, del más reciente al más viejo. Si buscás algo más viejo, achicá el rango
-        de fechas.
-      </p>
+      {movimientos.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-texto-suave">
+            {hayMas
+              ? `Se ven los ${numero.format(movimientos.length)} más recientes del rango.`
+              : "Se ven todos los movimientos del rango."}
+          </p>
+          {hayMas && (
+            <Boton type="button" variante="fantasma" onClick={cargarMas} disabled={cargando !== null}>
+              {cargando === "mas" ? "Cargando…" : "Cargar 1000 más"}
+            </Boton>
+          )}
+        </div>
+      )}
     </div>
   );
 }

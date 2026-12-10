@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyISO } from "@/modulos/reportes/consultas/calculos";
-import type { MovimientoAuditoria, UsuarioParaFiltro } from "../tipos";
+import type { MovimientoAuditoria, TipoMovimientoAuditoria, UsuarioParaFiltro } from "../tipos";
 
 // Función aparte (no inline en un componente/página) a propósito: la
 // regla de lint react-hooks/purity no deja llamar Date.now()/new Date()
@@ -20,36 +20,92 @@ type FilaAuditoria = {
   monto: number | string;
 };
 
+// PostgREST corta en 1000 filas solo (mismo motivo que
+// traerTodasLasFilas en el resto del proyecto).
+export const TAMANO_TANDA_AUDITORIA = 1000;
+
+/** null = "Todos" en el filtro de Usuario o de Tipo. */
+export type FiltrosAuditoria = {
+  desde: string;
+  hasta: string;
+  usuarioId: string | null;
+  tipo: TipoMovimientoAuditoria | null;
+};
+
+/** La última fila ya cargada: la tanda siguiente arranca después. */
+export type CursorAuditoria = { fecha: string; id: string };
+
+// Seguir desde la última fila en vez de pedir "la página N" (offset):
+// con offset la base tiene que recorrer todo lo anterior en cada tanda
+// y se pone más lenta a medida que se avanza (es lo que hacía caer el
+// backup completo, 2026-12-10). Varios movimientos de una misma venta
+// comparten la fecha exacta, por eso el desempate por id. Las fechas
+// traen ":", "." y "+", reservados en los filtros de PostgREST: van
+// entre comillas.
+export function filtroDespuesDe(cursor: CursorAuditoria): string {
+  return `fecha.lt."${cursor.fecha}",and(fecha.eq."${cursor.fecha}",id.lt."${cursor.id}")`;
+}
+
 // auditoria_movimientos ya viene filtrada a dueño-only por su propio
-// where (Fase 4 de PLAN-ROLES-AUDITORIA.md) — acá solo se pide el
-// rango de fechas, ordenado por más reciente primero. Tope de 1000
-// filas (mismo motivo que traerTodasLasFilas en el resto del
-// proyecto: PostgREST corta ahí solo) — con volumen real, un rango
-// angosto no debería acercarse a eso; si algún día pasa, esta pantalla
-// necesita paginar como ya hace /stock.
+// where (Fase 4 de PLAN-ROLES-AUDITORIA.md). Antes traía las 1000 más
+// recientes del rango y Usuario/Tipo se filtraban en el navegador sobre
+// esas: con 30 días (~13.000 movimientos) cubría solo los últimos 2-3
+// días, sin avisar. Ahora los filtros van en la consulta y la pantalla
+// pide de a una tanda (`hayMas` dice si queda algo).
 export async function listarAuditoria(
   supabase: SupabaseClient,
-  desde: string,
-  hasta: string,
-): Promise<MovimientoAuditoria[]> {
-  const { data, error } = await supabase
+  filtros: FiltrosAuditoria,
+  despuesDe?: CursorAuditoria,
+): Promise<{ movimientos: MovimientoAuditoria[]; hayMas: boolean }> {
+  let consulta = supabase
     .from("auditoria_movimientos")
     .select("id, fecha, usuario_id, tipo, descripcion, monto")
-    .gte("fecha", `${desde}T00:00:00`)
-    .lte("fecha", `${hasta}T23:59:59.999`)
+    .gte("fecha", `${filtros.desde}T00:00:00`)
+    .lte("fecha", `${filtros.hasta}T23:59:59.999`);
+
+  if (filtros.usuarioId) consulta = consulta.eq("usuario_id", filtros.usuarioId);
+  if (filtros.tipo) consulta = consulta.eq("tipo", filtros.tipo);
+  if (despuesDe) consulta = consulta.or(filtroDespuesDe(despuesDe));
+
+  const { data, error } = await consulta
     .order("fecha", { ascending: false })
-    .limit(1000);
+    .order("id", { ascending: false })
+    .limit(TAMANO_TANDA_AUDITORIA);
 
   if (error) throw error;
 
-  return ((data ?? []) as FilaAuditoria[]).map((fila) => ({
-    id: fila.id,
-    fecha: fila.fecha,
-    usuarioId: fila.usuario_id,
-    tipo: fila.tipo,
-    descripcion: fila.descripcion,
-    monto: Number(fila.monto),
-  }));
+  const filas = (data ?? []) as FilaAuditoria[];
+  return {
+    movimientos: filas.map((fila) => ({
+      id: fila.id,
+      fecha: fila.fecha,
+      usuarioId: fila.usuario_id,
+      tipo: fila.tipo,
+      descripcion: fila.descripcion,
+      monto: Number(fila.monto),
+    })),
+    hayMas: filas.length === TAMANO_TANDA_AUDITORIA,
+  };
+}
+
+// Para el Excel: todo el rango con los filtros, tanda por tanda (una
+// detrás de otra: cada una necesita la última fila de la anterior).
+export async function listarTodaLaAuditoria(
+  supabase: SupabaseClient,
+  filtros: FiltrosAuditoria,
+  alAvanzar?: (cantidad: number) => void,
+): Promise<MovimientoAuditoria[]> {
+  const todos: MovimientoAuditoria[] = [];
+  let despuesDe: CursorAuditoria | undefined;
+
+  for (;;) {
+    const { movimientos, hayMas } = await listarAuditoria(supabase, filtros, despuesDe);
+    todos.push(...movimientos);
+    alAvanzar?.(todos.length);
+    if (!hayMas) return todos;
+    const ultimo = movimientos[movimientos.length - 1];
+    despuesDe = { fecha: ultimo.fecha, id: ultimo.id };
+  }
 }
 
 // Para el filtro "Usuario" del panel — perfiles activos e inactivos
